@@ -1,0 +1,268 @@
+{
+  "name": "EV Battery & Powertrain Supply Chain Disruption Monitor",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "2abc248d-63fb-4dd0-b545-984781d17023",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "EV_Battery_Supply_Chain_Data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "EV_Supply_Chain_6000-3",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "d3b5c251-f758-467b-8a37-f984582a93ec",
+      "name": "Get Supply Chain Rows",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        112
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json[\"Late_delivery_risk\"] }}",
+              "rightValue": 1,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            },
+            {
+              "leftValue": "={{ $json[\"Days for shipping (real)\"] }}",
+              "rightValue": 4,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "f20e98b2-0d4a-45f9-8294-203c546dd283",
+      "name": "Filter Late & Delayed",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        448,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all().slice(0, 10);\n\nreturn items.map((item) => {\n  const d = item.json;\n  const real = Number(d['Days for shipping (real)']);\n  const scheduled = Number(d['Days for shipment (scheduled)']);\n  const variance = real - scheduled;\n\n  let role;\n  let plan;\n  if (variance >= 2 && d['Shipping Mode'] === 'Standard Class') {\n    role = 'EV Plant Manager & Logistics Coordinator';\n    plan = 'CRITICAL: Expedite to First Class Air-Freight + Draw 15% Regional Gigafactory Safety Stock';\n  } else if (variance >= 1) {\n    role = 'Inventory Control Planner';\n    plan = 'HIGH PRIORITY: Reallocate EV Battery Modules from Alternate Regional Hub';\n  } else {\n    role = 'Supply Chain Analyst';\n    plan = 'Monitor Safety Stock Buffer';\n  }\n\n  return {\n    json: {\n      ...d,\n      Delay_Variance_Days: variance,\n      EV_Shipment_Ref: 'EV-BAT-' + d['Order Id'],\n      Recipient_Role: role,\n      SCM_Allocation_Plan: plan,\n    },\n  };\n});"
+      },
+      "id": "8c0dd274-7d20-4731-9bbd-83a90b291d6c",
+      "name": "Compute Allocation Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Shipment reference: {{ $json.EV_Shipment_Ref }}\nRecipient_Role: {{ $json.Recipient_Role }}\nShipping Mode: {{ $json[\"Shipping Mode\"] }}\nDays for shipping (real): {{ $json[\"Days for shipping (real)\"] }}\nDays for shipment (scheduled): {{ $json[\"Days for shipment (scheduled)\"] }}\nDelay_Variance_Days (reported): {{ $json.Delay_Variance_Days }}\nLate_delivery_risk: {{ $json.Late_delivery_risk }}\nSCM_Allocation_Plan: {{ $json.SCM_Allocation_Plan }}\n\nWrite the executive alert for this shipment.",
+        "options": {
+          "systemMessage": "You are an EV Supply Chain Risk Analyst monitoring lithium-ion battery and powertrain shipments. Address the alert to the specific Recipient_Role provided. Use the calculator tool to validate the delay variance (real shipping days minus scheduled days) and confirm it matches the reported Delay_Variance_Days. Check that the SCM_Allocation_Plan (safety stock / allocation plan) is consistent with the severity of the delay. Output a crisp executive alert of exactly 4 lines: line 1 addresses the Recipient_Role and names the shipment reference; line 2 states the validated delay variance; line 3 assesses the safety-stock/allocation plan; line 4 gives one concrete contingency action. No preamble and no extra text.",
+          "batching": {
+            "batchSize": 1,
+            "delayBetweenBatches": 2000
+          }
+        }
+      },
+      "id": "605ee34e-5019-4330-a55a-3c0dec431c6f",
+      "name": "EV Supply Chain Risk Analyst",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        896,
+        112
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "recipient@example.com",
+        "subject": "=[{{ $('Compute Allocation Plan').item.json.Recipient_Role }}] EV Battery Disruption Alert: {{ $('Compute Allocation Plan').item.json.EV_Shipment_Ref }}",
+        "emailType": "text",
+        "message": "={{ $json.output }}",
+        "options": {}
+      },
+      "id": "580803c5-7dd8-45dc-bc36-5de965620ced",
+      "name": "Send Executive Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1248,
+        112
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        768,
+        320
+      ],
+      "id": "78675633-fc67-498a-a811-be8fce2b96db",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": null,
+          "name": "",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        1472,
+        112
+      ],
+      "id": "20dc9f7b-8bd8-45ea-a4e5-43d4bb4daa4b",
+      "name": "Schedule Trigger"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Supply Chain Rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Supply Chain Rows": {
+      "main": [
+        [
+          {
+            "node": "Filter Late & Delayed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Late & Delayed": {
+      "main": [
+        [
+          {
+            "node": "Compute Allocation Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Allocation Plan": {
+      "main": [
+        [
+          {
+            "node": "EV Supply Chain Risk Analyst",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "EV Supply Chain Risk Analyst": {
+      "main": [
+        [
+          {
+            "node": "Send Executive Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "EV Supply Chain Risk Analyst",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "YOUR_VERSION_ID",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "nodeGroups": [],
+  "id": "YOUR_WORKFLOW_ID",
+  "tags": []
+}
